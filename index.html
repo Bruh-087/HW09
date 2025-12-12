@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>1132960 - HW09 OX Game</title>
+<style>
+  body { font-family: Arial, sans-serif; text-align: center; background: #f0f2f5; margin: 0; padding: 20px; }
+  h2 { margin-bottom: 10px; }
+  #board { width: 330px; margin: 20px auto; display: grid; grid-template-columns: repeat(3,110px); gap: 10px; }
+  .cell { width: 110px; height: 110px; background: #fff; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 60px; font-weight: bold; cursor: pointer; box-shadow: 0 2px 5px rgba(0,0,0,0.2); transition: 0.25s; }
+  .cell:hover { background: #e8e8e8; }
+  #msgBox { margin-top: 15px; font-size: 24px; font-weight: bold; color: #333; min-height: 30px; }
+  button { padding: 10px 18px; margin-top: 10px; border: none; border-radius: 6px; font-size: 16px; cursor: pointer; background: #007bff; color: white; transition: 0.2s; }
+  button:hover { background: #005fcc; }
+  #settings { margin-top: 10px; font-size: 16px; }
+  #settings label { margin-right: 15px; }
+</style>
+</head>
+<body>
+
+<h2>OX Game — TicTacToe</h2>
+<div id="settings">
+  <label><input type="checkbox" id="easy">容易（隨機）</label>
+  <label><input type="checkbox" id="normal">普通（能贏必下，能擋必擋）</label>
+  <label><input type="checkbox" id="hard" checked>困難（Minimax）</label>
+</div>
+
+<div id="board"></div>
+<div id="msgBox"></div>
+<button onclick="startNewGame()">重新開始</button>
+
+<script>
+const ROOT = { EMPTY: 0, X: 1, O: 2 };
+let boardState = Array(9).fill(ROOT.EMPTY);
+let currentPlayer = ROOT.X;
+let gameOver = false;
+let transpositionCache = new Map();
+
+const board = document.getElementById("board");
+const msgBox = document.getElementById("msgBox");
+const difficultyCheckboxes = ['easy','normal','hard'].map(id=>document.getElementById(id));
+
+// 保證只選一個 checkbox
+difficultyCheckboxes.forEach(cb=>{
+  cb.addEventListener('change',()=>{
+    if(cb.checked){
+      difficultyCheckboxes.forEach(other=>{if(other!==cb) other.checked=false;});
+    }
+  });
+});
+
+function initBoardUI() {
+  board.innerHTML = "";
+  for (let i = 0; i < 9; i++) {
+    const cell = document.createElement("div");
+    cell.className = "cell";
+    cell.dataset.index = i;
+    cell.onclick = () => handleCellClick(i);
+    board.appendChild(cell);
+  }
+}
+
+function render() {
+  for (let i = 0; i < 9; i++) {
+    const cell = board.children[i];
+    const v = boardState[i];
+    cell.textContent = v === ROOT.X ? "X" : v === ROOT.O ? "O" : "";
+  }
+}
+
+function showMessage(msg) { msgBox.textContent = msg; }
+
+function startNewGame() {
+  boardState = Array(9).fill(ROOT.EMPTY);
+  gameOver = false;
+  transpositionCache.clear();
+  currentPlayer = ROOT.X;
+  showMessage("玩家 X 先手");
+  render();
+}
+
+function isHumanTurn() { return currentPlayer === ROOT.X; }
+
+function handleCellClick(i) {
+  if (gameOver) return;
+  if (!isHumanTurn()) return;
+  if (boardState[i] !== ROOT.EMPTY) return;
+
+  boardState[i] = currentPlayer;
+  render();
+
+  if (checkEnd()) return;
+
+  currentPlayer = ROOT.O;
+  setTimeout(computeAIMove, 200);
+}
+
+function computeAIMove() {
+  if (gameOver) return;
+  let move;
+  if(document.getElementById('easy').checked){ move = randomMove(); }
+  else if(document.getElementById('normal').checked){ move = ruleBasedMove(); }
+  else { move = findBestMove(); }
+  boardState[move] = currentPlayer;
+  render();
+  if(checkEnd()) return;
+  currentPlayer = ROOT.X;
+}
+
+function randomMove(){
+  const empty = boardState.map((v,i)=>v===ROOT.EMPTY?i:-1).filter(i=>i!==-1);
+  return empty[Math.floor(Math.random()*empty.length)];
+}
+
+function ruleBasedMove(){
+  for(let i=0;i<9;i++){ if(boardState[i]===ROOT.EMPTY){ boardState[i]=ROOT.O; if(checkWinner(boardState)===ROOT.O){boardState[i]=ROOT.EMPTY; return i;} boardState[i]=ROOT.EMPTY; } }
+  for(let i=0;i<9;i++){ if(boardState[i]===ROOT.EMPTY){ boardState[i]=ROOT.X; if(checkWinner(boardState)===ROOT.X){boardState[i]=ROOT.EMPTY; return i;} boardState[i]=ROOT.EMPTY; } }
+  return randomMove();
+}
+
+function findBestMove(){
+  let bestScore=-Infinity; let move=-1;
+  for(let i=0;i<9;i++){ if(boardState[i]===ROOT.EMPTY){ boardState[i]=ROOT.O; const score=minimax(boardState,false,-Infinity,Infinity,0); boardState[i]=ROOT.EMPTY; if(score>bestScore){bestScore=score; move=i;} } }
+  return move;
+}
+
+function minimax(state,isMax,alpha,beta,depth){
+  const w=checkWinner(state);
+  if(w!==0)return scoreOf(w,depth);
+  if(isBoardFull(state))return 0;
+  const key=state.join("")+isMax;
+  if(transpositionCache.has(key))return transpositionCache.get(key);
+  let best=isMax?-Infinity:Infinity;
+  const player=isMax?ROOT.O:ROOT.X;
+  for(let i=0;i<9;i++){ if(state[i]===ROOT.EMPTY){ state[i]=player; let val=minimax(state,!isMax,alpha,beta,depth+1); state[i]=ROOT.EMPTY; if(isMax){best=Math.max(best,val); alpha=Math.max(alpha,val);} else {best=Math.min(best,val); beta=Math.min(beta,val);} if(beta<=alpha)break; } }
+  transpositionCache.set(key,best);
+  return best;
+}
+
+function scoreOf(winner,depth){
+  if(winner===ROOT.O)return 10-depth;
+  if(winner===ROOT.X)return depth-10;
+  return 0;
+}
+
+function checkEnd(){
+  const w=checkWinner(boardState);
+  if(w===ROOT.X){showMessage("玩家 X 勝利！"); gameOver=true; return true;}
+  if(w===ROOT.O){showMessage("電腦 O 勝利！"); gameOver=true; return true;}
+  if(isBoardFull(boardState)){showMessage("平手"); gameOver=true; return true;}
+  return false;
+}
+
+function checkWinner(state){
+  const L=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  for(const[a,b,c]of L){ if(state[a]!==ROOT.EMPTY&&state[a]===state[b]&&state[a]===state[c]) return state[a]; }
+  return 0;
+}
+
+function isBoardFull(state){return state.every(v=>v!==ROOT.EMPTY);}
+
+initBoardUI();
+render();
+showMessage("玩家 X 先手");
+</script>
+</body>
+</html>
+
+
